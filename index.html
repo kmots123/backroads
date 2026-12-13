@@ -90,8 +90,8 @@ footer a{color:inherit}
    <div class="lbl">Ride type</div>
    <div class="seg" id="modeSeg"><button data-v="loop">Loop</button><button data-v="home">Scenic way home</button></div>
    <div class="lbl">Plan by</div>
-   <div class="seg" id="bySeg"><button data-v="time">Time</button><button data-v="dist">Distance</button></div>
-   <div class="row" style="justify-content:space-between;margin-top:10px"><span class="big" id="amtOut">1 hr 30 min</span><span class="note" id="amtHint"></span></div>
+   <div class="seg" id="bySeg"><button data-v="dist">Distance</button><button data-v="time">Time</button></div>
+   <div class="row" style="justify-content:space-between;margin-top:10px"><span class="big" id="amtOut">50 mi</span><span class="note" id="amtHint"></span></div>
    <input type="range" id="amt" aria-label="Ride length">
    <div class="lbl">Road style</div>
    <div class="seg" id="styleSeg"><button data-v="cruise">Cruise</button><button data-v="twisty">Twisty</button></div>
@@ -152,7 +152,8 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const store={get(k,d){try{const v=localStorage.getItem('br_'+k);return v?JSON.parse(v):d}catch{return d}},set(k,v){try{localStorage.setItem('br_'+k,JSON.stringify(v))}catch{}}};
 
 // state
-const S=Object.assign({start:'here',mode:'loop',by:'time',style:'cruise',mins:90,miles:50},store.get('prefs',{}));
+const S=Object.assign({start:'here',mode:'loop',by:'dist',style:'cruise',mins:90,miles:50},store.get('prefs',{}));
+if(S.v!==2){S.by='dist';S.v=2}
 let home=store.get('home',null),favs=store.get('favs',[]),results=[],sel=0,startPt=null,endPt=null;
 
 // geo helpers
