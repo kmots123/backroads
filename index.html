@@ -450,6 +450,7 @@ async function loadExtras(){loadWeather();loadStops()}
 async function loadWeather(){
  const r=results[0];if(!r)return;const c=r.pts[Math.floor(r.pts.length/2)];
  try{const j=await(await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${c[0].toFixed(3)}&longitude=${c[1].toFixed(3)}&hourly=temperature_2m,precipitation_probability,wind_gusts_10m,weather_code&daily=sunset&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto&forecast_days=10`)).json();
+  if(results[0]!==r)return; // a newer search replaced this one while the forecast loaded
   const now=startTime(),end=new Date(now.getTime()+totalMin(r)*60000);
   const H=j.hourly.time.map((t,i)=>({t:new Date(t),temp:j.hourly.temperature_2m[i],rain:j.hourly.precipitation_probability[i],gust:j.hourly.wind_gusts_10m[i],code:j.hourly.weather_code[i]}))
    .filter(h=>h.t.getTime()>=now.getTime()-3600000&&h.t<=end);
@@ -460,7 +461,7 @@ async function loadWeather(){
   const w=[];if(sunset&&end>sunset)w.push(`You'd finish about ${fmtMin((end-sunset)/60000)} after sunset. Watch for deer at dusk.`);else if(sunset&&sunset-end<30*60000)w.push('You finish close to sunset.');
   if(rain>=40)w.push(`${rain}% chance of rain during the ride.`);if(lo<45)w.push('Cold out there. Layer up.');if(gust>=30)w.push('Strong gusts on exposed roads.');if(code>=95)w.push('Thunderstorms possible.');
   $('wxWarn').innerHTML=w.map(x=>`<div class="warn">${esc(x)}</div>`).join('');$('wxCard').classList.remove('hide');
- }catch{}
+ }catch{if(results[0]===r){$('wx').innerHTML='<div><b>Unavailable</b>the weather service didn\'t answer. Try again in a minute.</div>';$('wxWarn').innerHTML='';$('wxCard').classList.remove('hide')}}
 }
 
 // gas & food
@@ -468,14 +469,15 @@ const BIKER=/ice_cream|barbecue|bbq|burger|american|diner|southern|regional|mexi
 const stopCache=new Map();
 async function loadStops(){
  const r=results[sel];if(!r)return;poiLayer.clearLayers();$('stopsFor').textContent=title(r);$('stopsCard').classList.remove('hide');
- $('scenic').innerHTML='<li class="note">Looking for stops along the route (can take 20 seconds)…</li>';$('food').innerHTML='';$('gas').innerHTML='';$('breakBox').classList.add('hide');
+ $('scenic').innerHTML='<li class="note">Looking for stops along the route (can take up to a minute when the free servers are busy)…</li>';$('food').innerHTML='';$('gas').innerHTML='';$('breakBox').classList.add('hide');
  const key=r.shape;let els=stopCache.get(key);
  if(!els){const b=L.latLngBounds(r.pts).pad(0.02),bb=[b.getSouth(),b.getWest(),b.getNorth(),b.getEast()].map(x=>x.toFixed(4)).join(',');
   const st=Math.ceil(r.pts.length/120),line=r.pts.filter((_,i)=>i%st===0||i===r.pts.length-1).map(p=>p[0].toFixed(4)+','+p[1].toFixed(4)).join(',');
-  const q=`[out:json][timeout:30];(nwr["amenity"="fuel"](around:800,${line});nwr["amenity"~"^(restaurant|fast_food|cafe|pub|bar|ice_cream)$"](around:800,${line});nwr["tourism"~"^(viewpoint|picnic_site)$"](around:800,${line});nwr["natural"="waterfall"](around:800,${line});nwr["leisure"="park"]["name"](around:800,${line}););out center tags;`;
+  const q=`[out:json][timeout:60];(nwr["amenity"="fuel"](around:800,${line});nwr["amenity"~"^(restaurant|fast_food|cafe|pub|bar|ice_cream)$"](around:800,${line});nwr["tourism"~"^(viewpoint|picnic_site)$"](around:800,${line});nwr["natural"="waterfall"](around:800,${line});nwr["leisure"="park"]["name"](around:800,${line}););out center tags;`;
   // the public Overpass servers are often busy: ask two at once and use whichever answers first
-  const ask=u=>fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q),signal:AbortSignal.timeout(40000)}).then(x=>{if(!x.ok)throw 0;return x.json()}).then(j=>{if(!j.elements)throw 0;return j});
-  try{const j=await Promise.any(['https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'].map(ask));els=j.elements;stopCache.set(key,els)}catch{if(results[sel]===r)$('scenic').innerHTML='<li class="note">The stop finder is busy right now. Tap the route card again in a minute.</li>';return}}
+  const ask=u=>fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q),signal:AbortSignal.timeout(75000)}).then(x=>{if(!x.ok)throw 0;return x.json()}).then(j=>{if(!j.elements)throw 0;return j});
+  const both=()=>Promise.any(['https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'].map(ask));
+  try{const j=await both().catch(()=>new Promise(z=>setTimeout(z,4000)).then(both));els=j.elements;stopCache.set(key,els)}catch{if(results[sel]===r)$('scenic').innerHTML='<li class="note">The stop finder is busy right now. Tap the route card again in a minute.</li>';return}}
  if(results[sel]!==r)return;
  // distance along route
  const cum=[0];for(let i=1;i<r.pts.length;i++)cum.push(cum[i-1]+hav(r.pts[i-1],r.pts[i]));
@@ -494,8 +496,10 @@ async function loadStops(){
   .filter(x=>x.s>0&&x.mi>4).sort((a,b)=>b.s-a.s).slice(0,8).sort((a,b)=>a.mi-b.mi);
  // scenic: overlooks and waterfalls first, then picnic spots and named parks (not ball fields)
  const scenic=list.filter(x=>!x.t.amenity&&(x.t.tourism||x.t.natural||x.t.leisure)).map(x=>{const t=x.t;let s=t.tourism==='viewpoint'||t.natural==='waterfall'?3:t.tourism==='picnic_site'?1.5:1;
-   if(t.leisure==='park'&&/play|dog|ball|sport|athletic|soccer|recreation|rec center|skate|little league/i.test(t.name||''))s=-1;if(t.name)s+=.5;s-=x.d;return{...x,s}})
-  .filter(x=>x.s>0&&x.mi>2&&x.mi<L0-1).sort((a,b)=>b.s-a.s).slice(0,6).sort((a,b)=>a.mi-b.mi);
+   if(t.leisure==='park'&&/play|dog|ball|sport|athletic|soccer|recreation|rec center|skate|little league|historic|district|square|plaza|drill|field|cemetery|school|church|memorial|pocket/i.test(t.name||''))s=-1;if(t.name)s+=.5;s-=x.d;return{...x,s}})
+  .filter(x=>x.s>0&&x.mi>2&&x.mi<L0-1).sort((a,b)=>b.s-a.s)
+  // one stop per spot (several overlooks often sit on one pull-off), and at most two plain parks
+  .reduce((acc,x)=>{if(acc.length<6&&!acc.some(y=>Math.abs(y.mi-x.mi)<1)&&!(x.t.leisure==='park'&&acc.filter(y=>y.t.leisure==='park').length>=2))acc.push(x);return acc},[]).sort((a,b)=>a.mi-b.mi);
  const sKind=t=>t.tourism==='viewpoint'?'overlook':t.natural==='waterfall'?'waterfall':t.tourism==='picnic_site'?'picnic spot':'park';
  const gUrl=x=>`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent((x.t.name||'gas station')+' '+x.p[0].toFixed(5)+','+x.p[1].toFixed(5))}`;
  const kind=t=>(t.cuisine||t.amenity).split(';')[0].replace(/_/g,' ');

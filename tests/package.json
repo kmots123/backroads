@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "description": "Smoke tests for Backroads. mock.js uses fake map data; live.js calls the real free services.",
+  "scripts": { "mock": "node mock.js", "live": "NODE_USE_ENV_PROXY=1 TZ=America/New_York node live.js" },
+  "devDependencies": { "jsdom": "24.1.3", "leaflet": "1.9.4", "qrcodejs": "1.0.0" }
+}
